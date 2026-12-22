@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+.env
+harness_events.jsonl
+.pytest_cache/
+.tokensave/
+.claude/
+.DS_Store

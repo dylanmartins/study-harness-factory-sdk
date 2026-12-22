@@ -1,0 +1,81 @@
+# bedrock-example.toml — route the harness through Amazon Bedrock instead of the
+# first-party Anthropic API. No ANTHROPIC_API_KEY needed; auth comes from the
+# AWS credential chain (here, an AWS profile).
+#
+# Everything in [env] is applied to the process environment at startup and
+# inherited by every SDK session's bundled Claude Code CLI subprocess. This is
+# the file-based equivalent of the shell wrapper:
+#
+#   AWS_REGION=us-east-1 AWS_PROFILE=my-profile CLAUDE_CODE_USE_BEDROCK=1 \
+#   ANTHROPIC_MODEL=... command claude "$@"
+
+[repo]
+cwd = "/path/to/your/repo"
+
+[env]
+CLAUDE_CODE_USE_BEDROCK = "1"
+AWS_REGION = "us-east-1"
+AWS_PROFILE = "my-profile"
+# Model pins. On Bedrock these must be full inference-profile IDs, not plain
+# aliases. ANTHROPIC_MODEL is the fallback; the DEFAULT_* vars pin each family
+# (and the internal small/fast model). The harness passes each ladder rung's
+# model explicitly, so keep the ladder IDs below in sync with these.
+ANTHROPIC_MODEL = "global.anthropic.claude-opus-4-7"
+ANTHROPIC_DEFAULT_OPUS_MODEL = "global.anthropic.claude-opus-4-7"
+ANTHROPIC_DEFAULT_SONNET_MODEL = "global.anthropic.claude-sonnet-4-6"
+ANTHROPIC_DEFAULT_HAIKU_MODEL = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+
+[worktree]
+base_ref = "main"
+dir = "../harness-worktrees"
+keep_failed_branches = true
+carry_forward = false
+
+# Escalation ladder, cheapest first. IMPORTANT: with Bedrock enabled the model=
+# passed per rung must be a full Bedrock inference-profile ID — plain aliases
+# like "claude-sonnet-4-6" do NOT resolve on Bedrock. Use the same IDs as [env].
+[[ladder]]
+planner_model = "global.anthropic.claude-sonnet-4-6"
+executor_model = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+max_attempts = 2
+max_turns = 40
+
+[[ladder]]
+model = "global.anthropic.claude-sonnet-4-6"
+max_attempts = 2
+max_turns = 60
+
+[[ladder]]
+planner_model = "global.anthropic.claude-opus-4-7"
+executor_model = "global.anthropic.claude-sonnet-4-6"
+max_attempts = 1
+max_turns = 60
+
+[[ladder]]
+model = "global.anthropic.claude-opus-4-7"
+executor_effort = "max"
+max_attempts = 1
+max_turns = 80
+
+[verification]
+commands = [
+  "pytest -q",
+  "ruff check .",
+  "mypy src/",
+]
+
+[escalation]
+trigger = "either"
+
+[limits]
+budget_usd = 5.0
+wall_clock_s = 3600
+
+# Jira fetch reuses the machine's locally-connected Atlassian MCP (via the
+# Claude login), independent of the Bedrock model routing. In a fully headless
+# Bedrock deployment there's no interactive login, so pass --ticket as free
+# text, or wire a token-authenticated Jira MCP under [mcp_servers] (not built).
+[jira]
+allowed_tool_prefix = "mcp__claude_ai_Atlassian_Rovo"
+fetch_model = ""          # blank = reuse the cheapest ladder rung's model
+fetch_max_turns = 10

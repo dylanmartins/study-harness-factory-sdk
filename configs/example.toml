@@ -1,0 +1,93 @@
+# example.toml — everything pluggable lives here, not in code.
+
+[repo]
+cwd = "/path/to/your/repo"
+
+[worktree]
+base_ref = "main"
+dir = "../harness-worktrees"    # sibling of the repo — keeps git status clean
+keep_failed_branches = true     # forensics: diff what each rung actually tried
+carry_forward = false           # true = next attempt builds on the failed branch
+
+# Escalation ladder, cheapest first. Two rung styles:
+#   - single-session:      model = "..."  (one agent plans + writes)
+#   - planner/executor:    strong read-only planner produces the plan,
+#                          cheaper executor writes the code from it.
+# Effort levels ("low"|"medium"|"high"|"max") ride the same escalation:
+# bumping effort on the same model is often cheaper than switching models.
+# Check current model IDs in the docs before wiring real ones in.
+
+[[ladder]]
+planner_model = "claude-sonnet-4-6"
+executor_model = "claude-haiku-4-5"
+max_attempts = 2
+max_turns = 40
+
+[[ladder]]
+model = "claude-sonnet-4-6"          # single-session: plans + writes itself
+max_attempts = 2
+max_turns = 60
+
+[[ladder]]
+planner_model = "claude-opus-4-8"    # defaults to high effort already
+executor_model = "claude-sonnet-4-6"
+max_attempts = 1
+max_turns = 60
+
+[[ladder]]
+model = "claude-opus-4-8"
+executor_effort = "max"              # the real step above Opus default
+max_attempts = 1
+max_turns = 80
+
+# [[ladder]]
+# model = "claude-fable-5"             # last resort — expensive
+# max_attempts = 1
+# max_turns = 80
+
+[verification]
+# Ground truth. Each command must exit 0. This is where your
+# linters-as-rules idea lives: architectural constraints as lint rules
+# make them part of the definition of done.
+commands = [
+  "pytest -q",
+  "ruff check .",
+  "mypy src/",
+]
+
+[escalation]
+# "verification_failed" | "model_stuck" | "either"
+trigger = "either"
+
+[limits]
+# This means $5.00 
+budget_usd = 5.0
+wall_clock_s = 3600
+
+# Jira ticket fetch. Pass --ticket PROJ-1234 (or a browse URL) and a read-only
+# pre-flight session pulls the ticket before the ladder runs. Locally this just
+# reuses the Atlassian MCP already connected to your machine's Claude login —
+# nothing to configure here. These knobs are optional:
+[jira]
+# Tool namespace to allow for the fetch. Default matches the connected
+# "Atlassian Rovo" MCP. Change only if your MCP registers under another name.
+allowed_tool_prefix = "mcp__claude_ai_Atlassian_Rovo"
+fetch_model = ""          # blank = reuse the cheapest ladder rung's model
+fetch_max_turns = 10
+
+# Extra MCP servers, passed straight to every session. For the future deployed
+# case (headless, no interactive Claude login) you'd configure an explicit,
+# token-authenticated Jira MCP here. Left off for local use.
+# [mcp_servers.jira]
+# type = "url"
+# url = "https://mcp.atlassian.com/v1/sse"
+
+# Skills need no config at all: with setting_sources=["project"] the SDK
+# loads .claude/skills/ from the repo. Adding a harness-helper skill is
+# just adding a directory there.
+
+# Optional subagent roster — the lead agent dispatches to these itself.
+[subagents.code-reviewer]
+description = "Reviews changes for architectural constraint violations"
+prompt = "You are a strict reviewer. Check changes against CLAUDE.md rules."
+tools = ["Read", "Grep", "Glob"]
